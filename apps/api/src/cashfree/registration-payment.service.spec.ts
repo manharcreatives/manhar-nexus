@@ -86,6 +86,44 @@ describe('RegistrationPaymentService.createLink: priced from the plan catalog', 
     expect(view.overrideReason).toBeNull();
   });
 
+  describe('real-money smoke test (TEST_PAY_EMAILS)', () => {
+    const before = process.env.TEST_PAY_EMAILS;
+    afterEach(() => {
+      if (before === undefined) delete process.env.TEST_PAY_EMAILS;
+      else process.env.TEST_PAY_EMAILS = before;
+    });
+
+    it('charges Rs 1 for an allowlisted email, but still records the real plan and its full quote', async () => {
+      process.env.TEST_PAY_EMAILS = ' other@x.com , ASHA@example.com ';
+      const { service, createLink, create } = setup();
+      const view = await service.createLink(ACTOR, 'reg-1', {});
+      expect(createLink.mock.calls[0]?.[0].amountPaise).toBe(100);
+      expect(createLink.mock.calls[0]?.[0].purpose).toMatch(/^\[TEST Rs 1\] Manhar Nexus Floor, yearly/);
+      const data = create.mock.calls[0]?.[0].data;
+      expect(data).toMatchObject({ amountPaise: 100, planKey: 'floor', billingCycle: 'yearly' });
+      expect(data.quote).toMatchObject({ totalPaise: 1_149_320, testPricing: { chargedPaise: 100, planPricePaise: 1_149_320 } });
+      expect(view.amountPaise).toBe(100);
+    });
+
+    it('charges everyone else the full price, and an unset or empty allowlist changes nothing', async () => {
+      process.env.TEST_PAY_EMAILS = 'someone.else@example.com';
+      const other = setup();
+      await other.service.createLink(ACTOR, 'reg-1', {});
+      expect(other.createLink.mock.calls[0]?.[0].amountPaise).toBe(1_149_320);
+      delete process.env.TEST_PAY_EMAILS;
+      const unset = setup();
+      await unset.service.createLink(ACTOR, 'reg-1', {});
+      expect(unset.createLink.mock.calls[0]?.[0].amountPaise).toBe(1_149_320);
+    });
+
+    it('does not touch a typed amount (staff already chose that on purpose)', async () => {
+      process.env.TEST_PAY_EMAILS = 'asha@example.com';
+      const { service, createLink } = setup();
+      await service.createLink(ACTOR, 'reg-1', { amountRupees: 1500, overrideReason: 'agreed amount' });
+      expect(createLink.mock.calls[0]?.[0].amountPaise).toBe(150_000);
+    });
+  });
+
   it('judges the Founding offer at the registration date, so a lead keeps the price it signed up under', async () => {
     const early = setup({ reg: { ...REG, createdAt: new Date('2027-01-30T10:00:00+05:30') } });
     await early.service.createLink(ACTOR, 'reg-1', {}, new Date('2027-03-01T10:00:00+05:30'));

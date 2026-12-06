@@ -10,6 +10,7 @@ import { AutoProvisionService } from '../provisioning/auto-provision.service';
 import { publicBaseUrl } from '../provisioning/runtime-config';
 import { afterResponse } from './after-response';
 import { CashfreeClient } from './cashfree.client';
+import { TEST_PAY_AMOUNT_PAISE, isTestPayEmail } from './cashfree.config';
 import type { BreakdownLine, CreatePaymentLinkDto, PaymentLinkView } from './cashfree.dto';
 import type { LinkEvent } from './cashfree.events';
 import { claimCreateLock, releaseCreateLock } from './pay-lock';
@@ -103,7 +104,15 @@ export class RegistrationPaymentService {
       purpose = priced.description;
       planKey = priced.planKey;
       billingCycle = priced.cycle;
-      quote = JSON.parse(JSON.stringify(priced)) as Prisma.InputJsonValue;
+      const recorded: Record<string, unknown> = JSON.parse(JSON.stringify(priced)) as Record<string, unknown>;
+      // Real-money smoke test for an allowlisted email only: charge ₹1, keep the real plan quote on the record.
+      if (isTestPayEmail(reg.email)) {
+        recorded.testPricing = { chargedPaise: TEST_PAY_AMOUNT_PAISE, planPricePaise: priced.totalPaise };
+        amountPaise = TEST_PAY_AMOUNT_PAISE;
+        purpose = `[TEST Rs 1] ${priced.description}`.slice(0, 200);
+        logger.child({ registrationId, planKey }).warn('test pricing applied: this payment link charges Rs 1 (TEST_PAY_EMAILS)');
+      }
+      quote = recorded as Prisma.InputJsonValue;
     }
 
     // A staff click and the owner's own "Pay now" must not both create a live link. The owner's path already holds the

@@ -22,6 +22,30 @@ export interface CashfreeConfig {
 export const DEFAULT_API_VERSION = '2025-01-01';
 export const WEBHOOK_PATH = '/api/public/cashfree/webhook';
 
+/** What a test payer is charged: ₹1, the smallest amount Cashfree takes. */
+export const TEST_PAY_AMOUNT_PAISE = 100;
+
+/**
+ * Real-money smoke test. TEST_PAY_EMAILS is a comma-separated allowlist of registration emails (yours). A request
+ * registered with one of those emails is charged TEST_PAY_AMOUNT_PAISE instead of the plan price, but is otherwise the
+ * normal flow: the plan quote is recorded, the webhook marks it paid, the account is created, the owner claims it.
+ * Nobody else is affected, and leaving it set is harmless. Empty or unset means no test pricing for anyone.
+ */
+export function readTestPayEmails(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  const raw = env.TEST_PAY_EMAILS ?? '';
+  return new Set(
+    raw
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e.includes('@')),
+  );
+}
+
+/** True when this registration email is on the test-pay allowlist. */
+export function isTestPayEmail(email: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return readTestPayEmails(env).has(email.trim().toLowerCase());
+}
+
 /** The configuration, or null when the key pair is not set. */
 export function readCashfreeConfig(env: NodeJS.ProcessEnv = process.env): CashfreeConfig | null {
   const clientId = env.CASHFREE_CLIENT_ID?.trim();

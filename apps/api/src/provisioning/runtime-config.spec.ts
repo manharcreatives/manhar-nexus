@@ -39,6 +39,11 @@ describe('isAutoEligiblePayment', () => {
     expect(isAutoEligiblePayment({ ...paid, planKey: 'many-doors' })).toBe(false);
     expect(isAutoEligiblePayment({ ...paid, status: 'AMOUNT_MISMATCH' })).toBe(false);
   });
+  it('a Rs 1 test payment counts: the link itself was for Rs 1, so paid equals the amount charged', () => {
+    const test = { status: 'PAID', amountPaise: 100, paidAmountPaise: 100, planKey: 'floor', quote: { totalPaise: 1_149_320, testPricing: { chargedPaise: 100 } } };
+    expect(isAutoEligiblePayment(test)).toBe(true);
+    expect(isAutoEligiblePayment({ ...test, paidAmountPaise: 99 })).toBe(false);
+  });
   it('a mismatch that staff accepted counts, but only once the paid amount is known', () => {
     const accepted = { accepted: { reason: 'Checked in Cashfree' } };
     expect(isAutoEligiblePayment({ ...paid, paidAmountPaise: 900, quote: accepted })).toBe(true);

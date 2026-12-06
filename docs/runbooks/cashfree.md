@@ -152,3 +152,20 @@ Off by default. Staff open **UPI AutoPay** on a request in Registrations, press 
 - A debit whose amount differs from the quote is recorded as `AMOUNT_MISMATCH` and does not count as paid.
 - UPI AutoPay without extra authentication is limited to ₹15,000 per debit (all plans are far below). Pre-debit notifications are sent by the bank/UPI app and Cashfree.
 - A failed monthly debit is recorded and shown to staff (last debit status); Cashfree's own retry rules apply. There is no automatic dunning email yet.
+
+## Real-money smoke test: Rs 1 (live keys)
+
+Use this once, after the live keys are set, to prove the whole chain with real money before the first client.
+
+1. Vercel env (Production): live `CASHFREE_CLIENT_ID` / `CASHFREE_CLIENT_SECRET`, `CASHFREE_ENV=production`, `QR_PUBLIC_BASE_URL`,
+   `CUSTOMER_PAY_ENABLED=true`, `CRON_SECRET`, and **`TEST_PAY_EMAILS=<your own email>`**. Redeploy.
+2. Cashfree dashboard: webhook URL `https://<origin>/api/public/cashfree/webhook` (version 2025-01-01, payment-link events).
+3. Register on the live landing page with **that same email** and a priced plan (Counter / Floor / Pass).
+4. The ticket shows the normal plan price, but the Cashfree link charges **Rs 1** and its purpose starts with `[TEST Rs 1]`.
+   Pay it with your own UPI.
+5. Within seconds: the webhook marks it PAID, the account is created automatically, `/pay/return` (or the ticket) shows
+   "Set your password", and you can sign in. Platform admin > Clients shows the plan, "Paid until" and source Link.
+6. Clean up: remove `TEST_PAY_EMAILS` from Vercel, redeploy, and delete the test restaurant under Clients if you do not
+   want to keep it. Refund the Rs 1 in the Cashfree dashboard if you like.
+
+Only registrations whose email is on the allowlist are affected. Typed-amount links, AutoPay and everyone else are charged normally.
