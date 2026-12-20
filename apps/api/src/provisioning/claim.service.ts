@@ -8,6 +8,8 @@ import { PasswordService } from '../iam/password.service';
 import { logger } from '../logging/logger';
 import { PrismaService } from '../prisma/prisma.service';
 import { AutoProvisionService, isAutoEligiblePayment } from './auto-provision.service';
+import { MailService } from './mail.service';
+import { publicBaseUrl } from './runtime-config';
 import { TRANSIENT_FAILURE_MESSAGE, type ProvisionInput } from './provisioning.dto';
 
 export const CLAIM_TTL_MS = 72 * 3_600_000;
@@ -58,6 +60,8 @@ function sameHash(given: Buffer, storedHex: string | null): boolean {
   return timingSafeEqual(given, ok ? stored : Buffer.alloc(32)) && ok;
 }
 
+const escapeHtml = (v: string): string => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 /** One-time "set your password" links for owners of automatically created accounts. Only a hash of a token is stored. */
 @Injectable()
 export class ClaimService {
@@ -73,7 +77,40 @@ export class ClaimService {
     private readonly audit: AuditService,
     private readonly passwords: PasswordService,
     private readonly auto: AutoProvisionService,
-  ) {}
+    private readonly mail: MailService,
+  ) {
+    // Once an account is finished (webhook, "check payment" or cron), the owner gets their sign-in link by email.
+    this.auto.onAccountReady = async (registrationId) => {
+      await this.emailWelcome(registrationId);
+    };
+  }
+
+  /**
+   * Emails the owner a one-time "set your password" link (never a password). Skipped when mail is not configured, when
+   * the owner has already signed in, or when there is no finished account. Best effort: the page still offers the link.
+   */
+  async emailWelcome(registrationId: string, now = new Date()): Promise<boolean> {
+    if (!this.mail.configured()) return false;
+    const base = publicBaseUrl();
+    if (!base) return false;
+    const job = await this.prisma.registrationProvisioning.findUnique({ where: { registrationId } });
+    if (!job || job.status !== 'DONE' || !job.businessId) return false;
+    const input = job.input as unknown as ProvisionInput;
+    const owner = await this.ownerOf(job.businessId, input);
+    if (!owner || owner.lastLoginAt) return false;
+    const issued = await this.issue(owner.id, registrationId, job.businessId, 'email', now);
+    const link = `${base}/set-password#t=${issued.token}`;
+    const name = (input.ownerName ?? '').trim() || 'there';
+    const hours = Math.round(CLAIM_TTL_MS / 3_600_000);
+    const sent = await this.mail.send({
+      to: owner.email,
+      subject: 'Your Manhar Nexus account is ready',
+      text: `Hi ${name},\n\nThank you for your payment. Your restaurant account is ready.\n\nSet your password and open your dashboard:\n${link}\n\nYour sign-in email is ${owner.email}. This link works once and expires in ${hours} hours.\n\nManhar Creatives`,
+      html: `<p>Hi ${escapeHtml(name)},</p><p>Thank you for your payment. Your restaurant account is ready.</p><p><a href="${link}">Set your password and open your dashboard</a></p><p>Your sign-in email is <strong>${escapeHtml(owner.email)}</strong>. This link works once and expires in ${hours} hours.</p><p>Manhar Creatives</p>`,
+    });
+    logger.child({ registrationId }).info({ sent }, 'welcome email');
+    return sent;
+  }
 
   /** Mints a fresh link (older unused ones stop working). The raw token is returned once and never stored or logged. */
   async issue(userId: string, registrationId: string, businessId: string, issuedBy: string, now = new Date()): Promise<{ token: string; expiresAt: Date }> {

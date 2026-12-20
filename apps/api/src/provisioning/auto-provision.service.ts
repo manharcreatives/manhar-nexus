@@ -38,6 +38,9 @@ function isAccepted(quote: unknown): boolean {
  */
 @Injectable()
 export class AutoProvisionService {
+  /** Called once when an account has just been finished here. Set by ClaimService (which emails the sign-in link). */
+  onAccountReady: ((registrationId: string) => Promise<void>) | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly provisioning: RegistrationProvisioningService,
@@ -58,6 +61,13 @@ export class AutoProvisionService {
       if (view.status === 'FAILED') {
         logger.child({ registrationId, step: view.failedStep }).warn('auto-provisioning stopped; staff attention needed');
         return 'failed';
+      }
+      if (this.onAccountReady) {
+        try {
+          await this.onAccountReady(registrationId);
+        } catch (err) {
+          logger.child({ registrationId }).warn({ err: (err as Error).name }, 'welcome email step failed');
+        }
       }
       return job ? 'resumed' : 'created';
     } catch (err) {
