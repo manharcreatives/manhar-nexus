@@ -18,6 +18,10 @@ const PAY_NEXT_STEPS: readonly [string, string, string] = [
 ];
 /** What follows the reference code when Pay now is offered right below it. */
 const PAY_LEAD_TAIL = '. Keep this reference handy.';
+const PAY_FIRST = {
+  title: (name: string): string => (name.trim() ? `Almost there, ${name.trim()}!` : 'Almost there!'),
+  lead: 'Pay below and your dashboard opens straight away. Your reference is ',
+};
 
 export interface TicketProps {
   contactName: string;
@@ -49,6 +53,8 @@ export function RegistrationTicket({ contactName, restaurantName, referenceCode,
   // Computed once at registration time (the server judges the Founding offer by the same date).
   const [price] = useState(() => priceLine(planKey, billingCycle));
   const [payAvailable, setPayAvailable] = useState(false);
+  // Until the server has answered, a person paying online sees the pay-first screen, never the "we will message you" one.
+  const [payChecked, setPayChecked] = useState(false);
   const [payState, setPayState] = useState<'idle' | 'busy' | 'checking' | 'paid' | 'notYet' | 'contactUs' | 'failed'>('idle');
   // After paying: the account is built on the server, then the owner claims it with a one-time set-password link.
   const { flow, start: startClaim } = useClaimFlow({ referenceCode, phoneLast4: lastFourDigits(phone ?? "") }, payOptions);
@@ -62,7 +68,9 @@ export function RegistrationTicket({ contactName, restaurantName, referenceCode,
     if (!payable) return;
     let live = true;
     void fetchPayAvailable(payOptions).then((on) => {
-      if (live) setPayAvailable(on);
+      if (!live) return;
+      setPayAvailable(on);
+      setPayChecked(true);
     });
     return () => {
       live = false;
@@ -153,8 +161,10 @@ export function RegistrationTicket({ contactName, restaurantName, referenceCode,
     payState === 'paid' ? paidMessage : payState === 'notYet' ? PAY_COPY.notYet : payState === 'contactUs' ? PAY_COPY.contactUs : payState === 'failed' ? PAY_COPY.failed : '';
 
   const showPay = payable && payAvailable;
+  // Self-serve: a priced plan chosen to pay and start. No review, no waiting for a person.
+  const payFirst = payable && begin === 'pay-and-start' && (!payChecked || payAvailable);
   // With Pay now on the page, the next steps are the ones that really happen: pay, the account is built, sign in.
-  const shownSteps = showPay && begin === 'pay-and-start' ? PAY_NEXT_STEPS : steps;
+  const shownSteps = payFirst ? PAY_NEXT_STEPS : steps;
 
   const payBlock = showPay ? (
     <div className="lp-ticket__pay" data-testid="pay-now">
@@ -222,17 +232,18 @@ export function RegistrationTicket({ contactName, restaurantName, referenceCode,
     <div className="lp-ticket">
       <div className="lp-ticket__main">
         <span className="lp-stamp" aria-hidden="true">
-          RECEIVED
+          {payFirst ? 'ALMOST THERE' : 'RECEIVED'}
         </span>
         <h3 ref={headingRef} tabIndex={-1} className="lp-ticket__title">
-          {success.title}
+          {payFirst ? PAY_FIRST.title(contactName) : success.title}
         </h3>
         <p className="lp-ticket__lead">
-          {success.lead}
+          {payFirst ? PAY_FIRST.lead : success.lead}
           <strong>{success.reference}</strong>
-          {showPay ? PAY_LEAD_TAIL : success.tail}
+          {payFirst ? PAY_LEAD_TAIL : success.tail}
         </p>
         {/* The one thing to do next sits right under the heading, so it is on the first screen of a phone. */}
+        {payFirst && !showPay ? <p className="lp-ticket__hint" role="status">Getting your payment ready…</p> : null}
         {payBlock}
         <h4 className="lp-ticket__next">What happens next</h4>
         <ol className="lp-ticket__steps">
@@ -267,7 +278,7 @@ export function RegistrationTicket({ contactName, restaurantName, referenceCode,
           Register another restaurant
         </Button>
       </div>
-      <p className="lp-ticket__hint">{success.secondaryHint}</p>
+      {payFirst ? null : <p className="lp-ticket__hint">{success.secondaryHint}</p>}
     </div>
   );
 }
