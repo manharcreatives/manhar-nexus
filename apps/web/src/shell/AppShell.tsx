@@ -24,6 +24,7 @@ import { PAGES, PAGE_GROUPS } from './pages';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { ShortcutHelp } from './ShortcutHelp';
 import { TourGuide } from '../tour/TourGuide';
+import { PageGuide } from '../tour/PageGuide';
 import { supportWhatsAppUrl } from '../lib/support';
 import { modKeyLabel, type ShortcutBinding } from './shortcuts';
 import { UserMenu } from './UserMenu';
@@ -286,6 +287,7 @@ export function AppShell() {
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 overflow-auto p-4 focus:outline-none sm:p-8 xl:px-12">
           <ErrorBoundary key={location.pathname} title={t('shell.crashTitle')} body={t('shell.crashBody')} retry={t('modules.retry')}>
             <div className="nx-page mx-auto max-w-[88rem]">
+            {user && PAGES.find((p) => p.path === location.pathname)?.can(access) ? <PageGuide userId={user.id} path={location.pathname} /> : null}
             <Routes>
               {PAGES.map(({ path, can, Component }) => (
                 <Route

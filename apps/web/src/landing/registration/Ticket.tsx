@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import { Button, Icon, SectionLink } from '../components';
 import { buildWhatsAppUrl, registrationSuccess, type BeginMode } from '../content';
 import { copyText } from '../sectionsC/clipboard';
@@ -68,6 +69,48 @@ export function RegistrationTicket({ contactName, restaurantName, referenceCode,
     };
   }, [payable]);
 
+  // No button needed to get going: as soon as online payment is on, the link is made and its QR is drawn, so the
+  // owner can scan it with a phone right away. The server still decides the price; this only asks for the link.
+  const [payUrl, setPayUrl] = useState<string | null>(null);
+  const [qrSvg, setQrSvg] = useState('');
+  const autoAsked = useRef(false);
+  useEffect(() => {
+    if (!payable || !payAvailable || autoAsked.current) return;
+    autoAsked.current = true;
+    let live = true;
+    void requestPayLink(who, payOptions).then((result) => {
+      if (!live) return;
+      if (result.kind === 'link') setPayUrl(result.link.linkUrl);
+      else if (result.kind === 'paid') setPayState('paid');
+      else if (result.kind === 'contact-us') setPayState('contactUs');
+    });
+    return () => {
+      live = false;
+    };
+  }, [payable, payAvailable]);
+
+  useEffect(() => {
+    if (!payUrl) return;
+    let live = true;
+    QRCode.toString(payUrl, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
+      .then((svg) => live && setQrSvg(svg))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [payUrl]);
+
+  // Watch for the payment quietly, so the sign-in appears by itself once the money lands.
+  useEffect(() => {
+    if (!payUrl || payState === 'paid') return;
+    const timer = window.setInterval(() => {
+      void fetchPaid(who, payOptions).then((paid) => {
+        if (paid) setPayState('paid');
+      });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [payUrl, payState]);
+
   useEffect(() => {
     if (payState === 'paid') startClaim();
   }, [payState, startClaim]);
@@ -84,6 +127,10 @@ export function RegistrationTicket({ contactName, restaurantName, referenceCode,
 
   const onPay = async (): Promise<void> => {
     if (payState === 'busy') return;
+    if (payUrl) {
+      window.location.assign(payUrl);
+      return;
+    }
     setPayState('busy');
     const result = await requestPayLink(who, payOptions);
     if (result.kind === 'link') {
@@ -115,6 +162,12 @@ export function RegistrationTicket({ contactName, restaurantName, referenceCode,
         <p className="lp-ticket__price" data-testid="pay-price">
           {price}
         </p>
+      ) : null}
+      {payState !== 'paid' && qrSvg ? (
+        <div className="lp-ticket__qr" data-testid="pay-qr">
+          <div role="img" aria-label="QR code for your payment link" dangerouslySetInnerHTML={{ __html: qrSvg }} style={{ width: 176, margin: '0 auto', background: '#fff', padding: 4 }} />
+          <p>Scan with any UPI app, or pay on this device below. This page updates by itself when the payment arrives.</p>
+        </div>
       ) : null}
       {payState !== 'paid' ? (
         <Button variant="primary" size="lg" block onClick={() => void onPay()} disabled={payState === 'busy'}>
