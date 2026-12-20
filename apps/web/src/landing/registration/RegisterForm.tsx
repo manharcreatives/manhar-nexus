@@ -30,6 +30,8 @@ import { submitRegistration, type SubmitFailureKind, type SubmitOptions } from '
 import { rememberLastReference, rememberPayerSecret } from './claim';
 import { ResumeBanner } from './ResumeBanner';
 import { RegistrationTicket } from './Ticket';
+import { PlanPicker } from './PlanPicker';
+import { PAYABLE_PLANS } from './payNow';
 import { fieldId, formatMobileDisplay, orderedErrors, sanitizeOutlets, sanitizePhoneInput, validateField } from './validation';
 
 /** Everything the visitor types. Plan and billing cycle live in the shared intent store, not here. */
@@ -111,6 +113,11 @@ export function RegisterForm({ submitOptions }: RegisterFormProps) {
       mounted.current = false;
     };
   }, []);
+
+  // Self-serve needs a priced plan: when none was chosen on the pricing cards, start on the middle one (still changeable).
+  useEffect(() => {
+    if (state.begin === 'pay-and-start' && !PAYABLE_PLANS.includes(intent.plan)) intent.choosePlan('floor', intent.cycle);
+  }, [state.begin, intent.plan]);
 
   // "Book a live demo" elsewhere on the page sets begin=demo in the shared intent; mirror it into the select.
   useEffect(() => {
@@ -286,6 +293,8 @@ export function RegisterForm({ submitOptions }: RegisterFormProps) {
               </ul>
             </div>
           ) : null}
+
+          {state.begin === 'pay-and-start' ? <PlanPicker /> : null}
 
           <div className="lp-reg-grid">
             <Field name="restaurantName" error={errors.restaurantName}>

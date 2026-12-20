@@ -92,9 +92,10 @@ describe('RegisterForm: structure and accessibility', () => {
 });
 
 describe('RegisterForm: simplified fields', () => {
-  it('no longer asks for plan, billing, how to begin, a code or product updates', () => {
+  it('asks for the plan in a picker, and no longer for how to begin, a code or product updates', () => {
     setup(vi.fn());
-    for (const gone of [/^Plan you/, /^Billing/, /^How would you like/, /referral code/i, /occasional product updates/i]) {
+    expect(screen.getByTestId('plan-picker')).toBeTruthy();
+    for (const gone of [/^Plan you/, /^Billing$/, /^How would you like/, /referral code/i, /occasional product updates/i]) {
       expect(screen.queryByLabelText(gone)).toBeNull();
     }
   });
@@ -178,11 +179,12 @@ describe('RegisterForm: submitting', () => {
     const code = await screen.findByTestId('reference-code');
     expect(code.textContent).toBe('NX-7K2Q9M');
     expect(screen.getByRole('status').textContent).toContain('NX-7K2Q9M');
-    expect(screen.getByText('RECEIVED')).toBeTruthy();
+    expect(await screen.findByText('RECEIVED')).toBeTruthy();
     expect(screen.queryByText('PAID')).toBeNull();
 
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    const registrationCalls = fetchImpl.mock.calls.filter((c) => String(c[0]).endsWith('/public/registrations'));
+    expect(registrationCalls).toHaveLength(1);
+    const [url, init] = registrationCalls[0] as [string, RequestInit];
     expect(url).toBe('http://api.test/public/registrations');
     expect(init.credentials).toBe('omit');
     const body = JSON.parse(init.body as string) as Record<string, unknown>;
@@ -211,7 +213,7 @@ describe('RegisterForm: submitting', () => {
       city: 'Visnagar',
       businessKind: 'restaurant',
       outlets: 1,
-      planKey: 'not-sure',
+      planKey: 'floor',
       billingCycle: 'yearly',
       consent: true,
       consentVersion: '2026-10-31',
